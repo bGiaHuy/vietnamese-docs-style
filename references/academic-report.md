@@ -16,3 +16,4 @@ Heading và đánh số theo nơi tiếp nhận; không tự cấm bullet/shadin
 Trích dẫn theo chuẩn trường/ngành hoặc yêu cầu người dùng, chọn một chuẩn nhất
 quán nếu chưa chỉ định. Chỉ dẫn nguồn đã xác minh; không dựng nghiên cứu/số liệu.
 Bảng/hình có nhãn, đơn vị và nguồn khi áp dụng; cập nhật dẫn chiếu sau chỉnh sửa.
+Công thức toán học trong `.docx` dùng chuẩn OMML bản địa qua `build_docx.add_math` hoặc cú pháp KaTeX/LaTeX (`$...$`, `$$...$$`, `type: "math"`) theo [references/math-formulas.md](math-formulas.md).

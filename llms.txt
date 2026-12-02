@@ -17,11 +17,12 @@
 - [scripts/edit_docx.py](scripts/edit_docx.py): Sửa chính xác theo SHA256 và slot map trên mẫu không dùng token.
 - [scripts/render_docx.py](scripts/render_docx.py): Render PDF/PNG qua LibreOffice cô lập + PyMuPDF (hỗ trợ `--annotate-marks`, `--cache-dir` và `--renderer word-win`).
 - [scripts/map_docx.py](scripts/map_docx.py): Lập bản đồ anchor `T#`/`IMG#`/`P#`, section/lề và nhận diện `[LAYOUT:...]` (`vndocs map`).
+- [scripts/math_omml.py](scripts/math_omml.py): Biên dịch KaTeX/LaTeX (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`) sang công thức Word OMML bản địa (`vndocs math`).
 - [scripts/ooxml_order.py](scripts/ooxml_order.py): Kiểm tra/chèn thẻ đúng thứ tự schema ECMA-376, đo `xml_ntpr`, và chuẩn hóa thứ tự thẻ con qua `vndocs normalize-ooxml`.
 - [scripts/layout_edit.py](scripts/layout_edit.py): Sửa bố cục có kiểm soát (13 op, đọc-kiểm lại, `--track-changes`, bảo toàn namespace gốc `w14`/`w15`/`mc:Ignorable`).
 - [scripts/diff_layout.py](scripts/diff_layout.py): So đo PDF trước/sau, tràn lề, nhảy trang ngoài target và `compare_renderers` (`vndocs diff-layout`).
 - [scripts/auto_paginate.py](scripts/auto_paginate.py): Co gọn bố cục nhiều bậc đúng chuẩn profile để gom chữ ký lẻ hoặc vừa số trang (`vndocs paginate`).
-- [scripts/cli.py](scripts/cli.py): Entrypoint hợp nhất `vndocs <doctor|generate|inspect|validate|render|fill|edit|demo|templates|map|layout-edit|diff-layout|paginate|normalize-ooxml|package>`.
+- [scripts/cli.py](scripts/cli.py): Entrypoint hợp nhất `vndocs <doctor|generate|inspect|validate|render|fill|edit|demo|templates|map|math|layout-edit|diff-layout|paginate|normalize-ooxml|package>`.
 
 ## Tài liệu tham chiếu theo ngữ cảnh (`references/`)
 
@@ -35,6 +36,7 @@
 - [references/party-documents.md](references/party-documents.md): Thể thức văn bản của Đảng (QĐ 399-QĐ/TW & HD 05-HD/VPTW 2026).
 - [references/legal-normative-documents.md](references/legal-normative-documents.md): Văn bản quy phạm pháp luật + [assets/rules/legal-normative.json](assets/rules/legal-normative.json).
 - [references/academic-report.md](references/academic-report.md): Trình bày báo cáo học thuật, luận văn, nghiên cứu.
+- [references/math-formulas.md](references/math-formulas.md): Công thức toán học KaTeX/LaTeX sang Word OMML (`<m:oMath>` / `<m:oMathPara>`).
 - [references/meeting-minutes.md](references/meeting-minutes.md): Biên bản họp nội bộ.
 - [references/editorial-quality-vi.md](references/editorial-quality-vi.md): Biên tập tiếng Việt giữ nguyên dữ kiện.
 - [references/numbering-and-structure.md](references/numbering-and-structure.md): Đánh số đa cấp và đề mục.

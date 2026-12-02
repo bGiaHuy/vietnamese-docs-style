@@ -1,16 +1,17 @@
 """Reusable DOCX helpers. Template edits preserve existing formatting by default."""
 import re
 from docx.shared import Pt, Cm, RGBColor
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
 from docx.enum.section import WD_ORIENT
 from docx.enum.style import WD_STYLE_TYPE
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 try:
     from .document_rules import load_rules, section_rules, ADMIN
-    from . import ooxml_order
+    from . import math_omml, ooxml_order
 except ImportError:
     from document_rules import load_rules, section_rules, ADMIN
+    import math_omml
     import ooxml_order
 
 BLACK = RGBColor(0, 0, 0)
@@ -69,10 +70,16 @@ def _auto_col_widths_cm(headers, rows, printable_w_cm, col_widths_cm=None):
     min_widths = []
     for c_idx, hdr in enumerate(headers):
         h_text = str(hdr or '').strip()
-        col_texts = [h_text] + [str(r[c_idx] or '').strip() for r in rows if c_idx < len(r)]
-        max_len = max((len(t) for t in col_texts), default=1)
-        avg_len = sum(len(t) for t in col_texts) / max(1, len(col_texts))
-        longest_word = max((len(tok) for t in col_texts for tok in t.split()), default=1)
+        raw_texts = [h_text] + [str(r[c_idx] or '').strip() for r in rows if c_idx < len(r)]
+        vis_lens = [math_omml.approx_visual_length(t) for t in raw_texts]
+        max_len = max(vis_lens, default=1)
+        avg_len = sum(vis_lens) / max(1, len(vis_lens))
+        plain_tokens = [
+            tok for t in raw_texts
+            for kind, seg in math_omml.split_math_segments(t)
+            for tok in (seg.split() if kind == 'text' else [])
+        ]
+        longest_word = max((len(tok) for tok in plain_tokens), default=1)
 
         if _NARROW_COL_HDR_RE.match(h_text) and max_len <= 4:
             min_w = 1.15
@@ -245,8 +252,186 @@ def add_page_numbers(doc, position='footer', show_first=True, size=13):
     update.set(qn('w:val'), 'true')
 
 
-def add_body(doc, text):
-    return doc.add_paragraph(text, style='Normal')
+def _apply_run_style(run, *, bold=False, italic=False, underline=False, size_pt=None):
+    if size_pt is not None:
+        run.font.size = Pt(size_pt)
+    if bold:
+        run.bold = True
+    elif bold is False:
+        run.bold = False
+    if italic:
+        run.italic = True
+    elif italic is False:
+        run.italic = False
+    if underline:
+        run.underline = True
+
+
+def append_segments(
+    paragraph,
+    segments,
+    *,
+    bold=None,
+    italic=None,
+    underline=False,
+    size_pt=None,
+    math_font='Cambria Math',
+    text_font='Times New Roman',
+    color='000000',
+):
+    """Append pre-split ('text'|'inline'|'display', val) segments to paragraph."""
+    for kind, val in segments:
+        if kind == 'text':
+            if not val:
+                continue
+            run = paragraph.add_run(val)
+            _apply_run_style(run, bold=bold, italic=italic, underline=underline, size_pt=size_pt)
+        else:
+            paragraph._p.append(math_omml.latex_to_omml(
+                val,
+                display=(kind == 'display'),
+                size_pt=size_pt,
+                math_font=math_font,
+                text_font=text_font,
+                color=color,
+            ))
+    return paragraph
+
+
+def append_rich_text(
+    paragraph,
+    text,
+    *,
+    bold=None,
+    italic=None,
+    underline=False,
+    size_pt=None,
+    parse_math=True,
+    math_font='Cambria Math',
+    text_font='Times New Roman',
+    color='000000',
+):
+    """Append text to paragraph, converting KaTeX/LaTeX math delimiters into OMML when enabled."""
+    raw = str(text or '')
+    if not parse_math or not math_omml.has_math(raw):
+        run = paragraph.add_run(raw)
+        _apply_run_style(run, bold=bold, italic=italic, underline=underline, size_pt=size_pt)
+        return paragraph
+    return append_segments(
+        paragraph,
+        math_omml.split_math_segments(raw),
+        bold=bold,
+        italic=italic,
+        underline=underline,
+        size_pt=size_pt,
+        math_font=math_font,
+        text_font=text_font,
+        color=color,
+    )
+
+
+def add_math(
+    doc,
+    latex,
+    *,
+    display=True,
+    number=None,
+    align='center',
+    size_pt=None,
+    math_font='Cambria Math',
+    text_font='Times New Roman',
+    color='000000',
+):
+    """Add a math equation paragraph (display <m:oMathPara>, numbered display, or inline <m:oMath>)."""
+    align_map = {
+        'left': WD_ALIGN_PARAGRAPH.LEFT,
+        'center': WD_ALIGN_PARAGRAPH.CENTER,
+        'right': WD_ALIGN_PARAGRAPH.RIGHT,
+    }
+    if align not in align_map:
+        raise ValueError(f'Unsupported math alignment: {align}')
+
+    cleaned, auto_tag = math_omml.extract_tag(latex)
+    eq_number = number if number is not None else auto_tag
+
+    paragraph = doc.add_paragraph(style='Normal')
+    pf = paragraph.paragraph_format
+    pf.first_line_indent = Cm(0)
+    pf.space_before = Pt(6)
+    pf.space_after = Pt(6)
+    pf.line_spacing = 1.15
+
+    if display and eq_number:
+        printable_w = _printable_width_cm(doc)
+        paragraph.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        pf.tab_stops.add_tab_stop(Cm(round(printable_w / 2.0, 2)), WD_TAB_ALIGNMENT.CENTER)
+        pf.tab_stops.add_tab_stop(Cm(printable_w), WD_TAB_ALIGNMENT.RIGHT)
+        tab1 = paragraph.add_run('\t')
+        if size_pt is not None:
+            tab1.font.size = Pt(size_pt)
+        paragraph._p.append(math_omml.latex_to_omml(
+            cleaned, display=True, size_pt=size_pt,
+            math_font=math_font, text_font=text_font, color=color,
+        ))
+        tab2 = paragraph.add_run('\t')
+        if size_pt is not None:
+            tab2.font.size = Pt(size_pt)
+        num_run = paragraph.add_run(str(eq_number))
+        if size_pt is not None:
+            num_run.font.size = Pt(size_pt)
+    elif display:
+        paragraph.alignment = align_map[align]
+        paragraph._p.append(math_omml.latex_to_omml_para(
+            cleaned, align=align, size_pt=size_pt,
+            math_font=math_font, text_font=text_font, color=color,
+        ))
+    else:
+        paragraph.alignment = align_map[align]
+        paragraph._p.append(math_omml.latex_to_omml(
+            cleaned, display=False, size_pt=size_pt,
+            math_font=math_font, text_font=text_font, color=color,
+        ))
+
+    if paragraph._p.pPr is not None:
+        ooxml_order.normalize_ordered_children(paragraph._p.pPr)
+    ooxml_order.normalize_ordered_children(paragraph._p)
+    return paragraph
+
+
+def add_body(doc, text, parse_math=True):
+    if not parse_math or not math_omml.has_math(text):
+        return doc.add_paragraph(text, style='Normal')
+    segments = math_omml.split_math_segments(text)
+    if not any(kind == 'display' for kind, _ in segments):
+        paragraph = doc.add_paragraph(style='Normal')
+        return append_segments(paragraph, segments)
+
+    last = None
+    buf = []
+
+    def _flush():
+        nonlocal last
+        if not buf:
+            return
+        trimmed = list(buf)
+        buf.clear()
+        if trimmed[0][0] == 'text':
+            trimmed[0] = ('text', trimmed[0][1].lstrip())
+        if trimmed[-1][0] == 'text':
+            trimmed[-1] = ('text', trimmed[-1][1].rstrip())
+        if any(k != 'text' or v for k, v in trimmed):
+            p = doc.add_paragraph(style='Normal')
+            append_segments(p, trimmed)
+            last = p
+
+    for seg in segments:
+        if seg[0] == 'display':
+            _flush()
+            last = add_math(doc, seg[1], display=True)
+        else:
+            buf.append(seg)
+    _flush()
+    return last
 
 
 def add_blank(doc):
@@ -256,46 +441,51 @@ def add_blank(doc):
     return paragraph
 
 
-def add_centered(doc, text, size=None, bold=True, italic=False):
+def add_centered(doc, text, size=None, bold=True, italic=False, parse_math=True):
     paragraph = doc.add_paragraph()
     paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
     paragraph.paragraph_format.first_line_indent = Cm(0)
-    run = paragraph.add_run(text)
-    if size is not None:
-        run.font.size = Pt(size)
-    run.bold, run.italic = bold, italic
-    return paragraph
+    return append_rich_text(
+        paragraph, text, bold=bold, italic=italic, size_pt=size, parse_math=parse_math,
+    )
 
 
-def add_right(doc, text, bold=False, italic=False, size=None):
-    paragraph = add_centered(doc, text, size, bold, italic)
+def add_right(doc, text, bold=False, italic=False, size=None, parse_math=True):
+    paragraph = add_centered(doc, text, size, bold, italic, parse_math=parse_math)
     paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     return paragraph
 
 
-def add_italic(doc, text):
-    paragraph = add_body(doc, text)
-    for run in paragraph.runs:
-        run.italic = True
-    return paragraph
+def add_italic(doc, text, parse_math=True):
+    paragraph = doc.add_paragraph(style='Normal')
+    return append_rich_text(paragraph, text, italic=True, parse_math=parse_math)
 
 
-def add_bullet(doc, text, level=1, profile='administrative'):
+def add_bullet(doc, text, level=1, profile='administrative', parse_math=True):
     if level not in (1, 2, 3):
         raise ValueError('Bullet level must be 1, 2 or 3')
     if profile in ADMIN:
-        paragraph = doc.add_paragraph({1: '- ', 2: '+ ', 3: '* '}[level] + text)
+        prefix = {1: '- ', 2: '+ ', 3: '* '}[level]
+        if parse_math and math_omml.has_math(text):
+            paragraph = doc.add_paragraph()
+            append_rich_text(paragraph, prefix + text, parse_math=True)
+        else:
+            paragraph = doc.add_paragraph(prefix + text)
         paragraph.paragraph_format.left_indent = Cm((level-1) * 1.0)
         paragraph.paragraph_format.first_line_indent = Cm(0)
         return paragraph
-    return doc.add_paragraph(text, style='List Bullet' if level == 1 else f'List Bullet {level}')
+    style_name = 'List Bullet' if level == 1 else f'List Bullet {level}'
+    if parse_math and math_omml.has_math(text):
+        paragraph = doc.add_paragraph(style=style_name)
+        return append_rich_text(paragraph, text, parse_math=True)
+    return doc.add_paragraph(text, style=style_name)
 
 
-def add_bullets(doc, items, level=1, profile='administrative'):
-    return [add_bullet(doc, text, level, profile) for text in items]
+def add_bullets(doc, items, level=1, profile='administrative', parse_math=True):
+    return [add_bullet(doc, text, level, profile, parse_math=parse_math) for text in items]
 
 
-def add_numbered(doc, items, start=1):
+def add_numbered(doc, items, start=1, parse_math=True):
     """Create a real Word decimal list with explicit start, independent of previous lists."""
     if not isinstance(start, int) or start < 1:
         raise ValueError('start must be a positive integer')
@@ -321,7 +511,11 @@ def add_numbered(doc, items, start=1):
     num = numbering.add_num(abstract_id)
     result = []
     for text in items:
-        paragraph = doc.add_paragraph(text)
+        if parse_math and math_omml.has_math(text):
+            paragraph = doc.add_paragraph()
+            append_rich_text(paragraph, text, parse_math=True)
+        else:
+            paragraph = doc.add_paragraph(text)
         numbering_props = paragraph._p.get_or_add_pPr().get_or_add_numPr()
         numbering_props.get_or_add_ilvl().val = 0
         numbering_props.get_or_add_numId().val = num.numId
@@ -389,7 +583,7 @@ def _apply_table_layout_xml(table, col_widths_cm):
             ooxml_order.normalize_ordered_children(tc_pr)
 
 
-def add_table(doc, headers, rows, profile='administrative', col_widths_cm=None, font_size_pt=None):
+def add_table(doc, headers, rows, profile='administrative', col_widths_cm=None, font_size_pt=None, parse_math=True):
     if not headers or any(len(row) != len(headers) for row in rows):
         raise ValueError('Table rows must match the nonempty header')
     table = doc.add_table(rows=1, cols=len(headers))
@@ -402,14 +596,18 @@ def add_table(doc, headers, rows, profile='administrative', col_widths_cm=None, 
 
     for cell, text in zip(table.rows[0].cells, headers):
         paragraph = cell.paragraphs[0]
-        paragraph.add_run(str(text)).bold = True
+        append_rich_text(
+            paragraph, str(text), bold=True, size_pt=font_size_pt, parse_math=parse_math,
+        )
         _format_table_cell_paragraph(paragraph, WD_ALIGN_PARAGRAPH.CENTER, size_pt=font_size_pt, bold=True)
 
     for values in rows:
         row_cells = table.add_row().cells
         for c_idx, (cell, value) in enumerate(zip(row_cells, values)):
             paragraph = cell.paragraphs[0]
-            paragraph.add_run(str(value))
+            append_rich_text(
+                paragraph, str(value), size_pt=font_size_pt, parse_math=parse_math,
+            )
             _format_table_cell_paragraph(paragraph, col_aligns[c_idx], size_pt=font_size_pt)
 
     _apply_table_layout_xml(table, widths_cm)
@@ -438,13 +636,20 @@ def add_cover_letter(doc, greeting, body_paragraphs, signer_name):
     doc.add_page_break()
 
 
-def add_h1(doc, text):
-    return doc.add_heading(text, level=1)
+def _add_heading(doc, text, level, parse_math=True):
+    if parse_math and math_omml.has_math(text):
+        p = doc.add_heading('', level=level)
+        return append_rich_text(p, text, parse_math=True)
+    return doc.add_heading(text, level=level)
 
 
-def add_h2(doc, text):
-    return doc.add_heading(text, level=2)
+def add_h1(doc, text, parse_math=True):
+    return _add_heading(doc, text, 1, parse_math=parse_math)
 
 
-def add_h3(doc, text):
-    return doc.add_heading(text, level=3)
+def add_h2(doc, text, parse_math=True):
+    return _add_heading(doc, text, 2, parse_math=parse_math)
+
+
+def add_h3(doc, text, parse_math=True):
+    return _add_heading(doc, text, 3, parse_math=parse_math)

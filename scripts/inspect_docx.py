@@ -20,6 +20,7 @@ RE_LEGACY = re.compile(r'\?\?\?|<[^<>]{2,40}>')
 RE_DOTS = re.compile(r'\.{5,}|…{2,}')
 RE_TYPO_KINH_GUI = re.compile(r'kính\s+giửi', re.I)
 RE_HAS_LETTER = re.compile(r'[A-Za-zÀ-ỹĐđ]')
+M_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/math'
 
 
 def _extract_placeholders(text):
@@ -69,13 +70,38 @@ def inspect_file(filepath):
     by_type = {'token': set(), 'draft_marker': set(), 'legacy_marker': set(), 'dot_fill': set()}
     placeholder_count = 0
     encoding_issues = []
+    math_inline_count = 0
+    math_display_count = 0
 
     for story_name, part, element in validate_docx.story_parts(doc):
+        omath_para_tag = f'{{{M_NS}}}oMathPara'
+        omath_tag = f'{{{M_NS}}}oMath'
         for p_idx, node in enumerate(element.iter(validate_docx.qn('w:p')), start=1):
             paragraph = validate_docx.Paragraph(node, part)
             if paragraph.style is not None and paragraph.style.name:
                 styles_used.add(paragraph.style.name)
             text = ''.join(t.text or '' for t in node.iter(validate_docx.qn('w:t')))
+            para_omath_paras = list(node.iter(omath_para_tag))
+            math_display_count += len(para_omath_paras)
+            standalone_omaths = [
+                m_node for m_node in node.iter(omath_tag)
+                if m_node.getparent() is None or m_node.getparent().tag != omath_para_tag
+            ]
+            if standalone_omaths:
+                p_pr = node.find(validate_docx.qn('w:pPr'))
+                tabs_el = p_pr.find(validate_docx.qn('w:tabs')) if p_pr is not None else None
+                tab_alignments = (
+                    {t.get(validate_docx.qn('w:val')) for t in tabs_el.findall(validate_docx.qn('w:tab'))}
+                    if tabs_el is not None else set()
+                )
+                is_numbered_display = (
+                    len(standalone_omaths) == 1
+                    and {'center', 'right'} <= tab_alignments
+                )
+                if is_numbered_display:
+                    math_display_count += 1
+                else:
+                    math_inline_count += len(standalone_omaths)
             location = f'{story_name}/paragraph {p_idx}'
 
             found_ph = _extract_placeholders(text)
@@ -127,6 +153,11 @@ def inspect_file(filepath):
             'count': placeholder_count,
             'unique': unique_ph,
             'by_type': {k: sorted(v) for k, v in by_type.items()},
+        },
+        'math_equations': {
+            'inline': math_inline_count,
+            'display': math_display_count,
+            'total': math_inline_count + math_display_count,
         },
         'encoding_issues': encoding_issues,
     }

@@ -11,11 +11,12 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
 
 try:
-    from . import build_docx, document_rules, docx_package, validate_docx
+    from . import build_docx, document_rules, docx_package, math_omml, validate_docx
 except ImportError:
     import build_docx
     import document_rules
     import docx_package
+    import math_omml
     import validate_docx
 
 ALIGN_MAP = {
@@ -42,7 +43,8 @@ def _prevent_row_split(row):
 
 def _cell_para(container, text, *, align=WD_ALIGN_PARAGRAPH.CENTER, size_pt=13,
                bold=False, italic=False, underline=False, before_pt=0, after_pt=0,
-               indent_cm=0, line_spacing=1.0, reuse_first=False, style_name='Normal'):
+               indent_cm=0, line_spacing=1.0, reuse_first=False, style_name='Normal',
+               parse_math=False, text_font='Times New Roman', color='000000'):
     if reuse_first and len(container.paragraphs) == 1 and not container.paragraphs[0].text:
         p = container.paragraphs[0]
         p.text = ''
@@ -55,12 +57,18 @@ def _cell_para(container, text, *, align=WD_ALIGN_PARAGRAPH.CENTER, size_pt=13,
     fmt.space_before = Pt(before_pt)
     fmt.space_after = Pt(after_pt)
     fmt.line_spacing = line_spacing
-    run = p.add_run(text)
-    run.font.size = Pt(size_pt)
-    run.bold = bold
-    run.italic = italic
-    if underline:
-        run.underline = True
+    if parse_math and math_omml.has_math(text):
+        build_docx.append_rich_text(
+            p, text, bold=bold, italic=italic, underline=underline,
+            size_pt=size_pt, parse_math=True, text_font=text_font, color=color,
+        )
+    else:
+        run = p.add_run(text)
+        run.font.size = Pt(size_pt)
+        run.bold = bold
+        run.italic = italic
+        if underline:
+            run.underline = True
     return p
 
 
@@ -196,11 +204,15 @@ def _render_body_blocks(doc, spec, profile, rules):
     is_official = profile in document_rules.ADMIN
     body_size_pt = rules['body_size_pt']
     spacing = Pt(rules['line_spacing_exact_pt']) if rules['line_spacing_exact_pt'] else rules['line_spacing']
+    doc_parse_math = bool(spec.get('parse_math', True))
+    text_font = rules['font'] or 'Times New Roman'
+    color = rules['color'] or '000000'
 
     for block in spec['body']:
         if not isinstance(block, dict) or 'type' not in block:
             raise ValueError('Each body item must be an object with a "type" field')
         kind = block['type']
+        block_parse_math = bool(block.get('parse_math', doc_parse_math))
         if kind == 'heading':
             level = int(block.get('level', 1))
             if not 1 <= level <= 3:
@@ -209,19 +221,61 @@ def _render_body_blocks(doc, spec, profile, rules):
             if is_official:
                 p = _cell_para(doc, text, align=WD_ALIGN_PARAGRAPH.LEFT,
                                size_pt=body_size_pt, bold=True, indent_cm=1.0,
-                               before_pt=6, after_pt=4, line_spacing=spacing)
+                               before_pt=6, after_pt=4, line_spacing=spacing,
+                               parse_math=block_parse_math, text_font=text_font, color=color)
                 p.paragraph_format.keep_with_next = True
             else:
-                getattr(build_docx, f'add_h{level}')(doc, text)
+                getattr(build_docx, f'add_h{level}')(doc, text, parse_math=block_parse_math)
         elif kind == 'paragraph':
             align_key = block.get('align', 'justify')
             if align_key not in ALIGN_MAP:
                 raise ValueError(f'Unsupported alignment: {align_key}')
+            bold = bool(block.get('bold', False))
+            italic = bool(block.get('italic', False))
+            indent_cm = 1.0 if is_official and align_key in ('left', 'justify') else 0
+            text = block['text']
+            if block_parse_math and math_omml.has_math(text):
+                segments = math_omml.split_math_segments(text)
+                if any(s_kind == 'display' for s_kind, _ in segments):
+                    buf = []
+
+                    def _flush_para():
+                        if not buf:
+                            return
+                        trimmed = list(buf)
+                        buf.clear()
+                        if trimmed[0][0] == 'text':
+                            trimmed[0] = ('text', trimmed[0][1].lstrip())
+                        if trimmed[-1][0] == 'text':
+                            trimmed[-1] = ('text', trimmed[-1][1].rstrip())
+                        if any(k != 'text' or v for k, v in trimmed):
+                            p = _cell_para(
+                                doc, '', align=ALIGN_MAP[align_key], size_pt=body_size_pt,
+                                bold=bold, italic=italic, indent_cm=indent_cm,
+                                after_pt=6, line_spacing=spacing,
+                            )
+                            p.text = ''
+                            build_docx.append_segments(
+                                p, trimmed, bold=bold, italic=italic, size_pt=body_size_pt,
+                                text_font=text_font, color=color,
+                            )
+
+                    for seg in segments:
+                        if seg[0] == 'display':
+                            _flush_para()
+                            build_docx.add_math(
+                                doc, seg[1], display=True, size_pt=body_size_pt,
+                                text_font=text_font, color=color,
+                            )
+                        else:
+                            buf.append(seg)
+                    _flush_para()
+                    continue
             _cell_para(
-                doc, block['text'], align=ALIGN_MAP[align_key], size_pt=body_size_pt,
-                bold=bool(block.get('bold', False)), italic=bool(block.get('italic', False)),
-                indent_cm=1.0 if is_official and align_key in ('left', 'justify') else 0,
+                doc, text, align=ALIGN_MAP[align_key], size_pt=body_size_pt,
+                bold=bold, italic=italic, indent_cm=indent_cm,
                 after_pt=6, line_spacing=spacing,
+                parse_math=block_parse_math, text_font=text_font, color=color,
             )
         elif kind == 'bullet':
             items = block.get('items') or []
@@ -229,7 +283,7 @@ def _render_body_blocks(doc, spec, profile, rules):
                 raise ValueError('Bullet block requires non-empty "items"')
             level = int(block.get('level', 1))
             for item in items:
-                p = build_docx.add_bullet(doc, item, level=level, profile=profile)
+                p = build_docx.add_bullet(doc, item, level=level, profile=profile, parse_math=block_parse_math)
                 if rules['font']:
                     for r in p.runs:
                         r.font.size = Pt(body_size_pt)
@@ -238,7 +292,7 @@ def _render_body_blocks(doc, spec, profile, rules):
             if not items:
                 raise ValueError('Numbered block requires non-empty "items"')
             start = int(block.get('start', 1))
-            paragraphs = build_docx.add_numbered(doc, items, start=start)
+            paragraphs = build_docx.add_numbered(doc, items, start=start, parse_math=block_parse_math)
             for p in paragraphs:
                 for r in p.runs:
                     r.font.size = Pt(body_size_pt)
@@ -248,9 +302,21 @@ def _render_body_blocks(doc, spec, profile, rules):
             table = build_docx.add_table(
                 doc, block['headers'], block['rows'], profile=profile,
                 col_widths_cm=col_widths_cm, font_size_pt=tbl_font_pt,
+                parse_math=block_parse_math,
             )
             for row in table.rows:
                 _prevent_row_split(row)
+        elif kind == 'math':
+            latex = block.get('latex')
+            if not isinstance(latex, str) or not latex.strip():
+                raise ValueError('Math block requires a non-empty "latex" string')
+            align = block.get('align', 'center')
+            display = bool(block.get('display', True))
+            number = block.get('number')
+            build_docx.add_math(
+                doc, latex, display=display, number=number, align=align,
+                size_pt=body_size_pt, text_font=text_font, color=color,
+            )
         elif kind == 'page_break':
             doc.add_page_break()
         else:

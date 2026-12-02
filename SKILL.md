@@ -57,6 +57,7 @@ kết quả tuân thủ. Không gọi sở thích định dạng là yêu cầu 
 - Văn bản quy phạm pháp luật: [references/legal-normative-documents.md](references/legal-normative-documents.md). Phân biệt với quyết định, nghị quyết cá biệt theo NĐ30.
 - Văn phong hành chính – công vụ, căn cứ, viện dẫn, cụm từ khuôn mẫu: [references/administrative-writing-style.md](references/administrative-writing-style.md).
 - Học thuật: [references/academic-report.md](references/academic-report.md).
+- Công thức toán học (LaTeX/KaTeX → Word OMML): [references/math-formulas.md](references/math-formulas.md).
 - Biên bản: [references/meeting-minutes.md](references/meeting-minutes.md).
 - Biên tập: [references/editorial-quality-vi.md](references/editorial-quality-vi.md).
 - Đánh số: [references/numbering-and-structure.md](references/numbering-and-structure.md).
@@ -91,7 +92,7 @@ Mẫu token dùng `scripts/fill_template.py`; mẫu không token có thể dùng
 với hash nguồn và slot map đã xác minh. Với mẫu người dùng gửi hoặc file `.docx` mới
 tạo từ JSON có cấu trúc sẵn, có thể dùng `scripts/inspect_docx.py` để soi thông số,
 placeholder, lỗi ký tự `Ð` (`U+00D0`) và `scripts/generate_docx.py` theo
-[assets/schemas/document-input.schema.json](assets/schemas/document-input.schema.json) (kèm `--validate`). Xem [references/tooling.md](references/tooling.md).
+[assets/schemas/document-input.schema.json](assets/schemas/document-input.schema.json) (kèm `--validate`, hỗ trợ sẵn KaTeX/LaTeX `$...$`, `$$...$$`, `\(...\)`, `\[...\]` và khối `type: "math"` thành công thức Word OMML). Xem [references/tooling.md](references/tooling.md) và [references/math-formulas.md](references/math-formulas.md).
 
 Giữ section, heading, numbering, header/footer, bảng, mục lục và trường số trang
 của mẫu. Không áp quốc hiệu, bìa, thư ngỏ, nơi nhận hoặc cấm bullet cho mọi tài liệu.

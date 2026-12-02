@@ -48,4 +48,4 @@ Không dùng Quốc hiệu/Tiêu ngữ; dùng `*` dưới tên cơ quan, không 
 
 ## 3. Học thuật, đề thi & tài liệu văn phòng
 
-Trình bày trực tiếp bằng đề mục Markdown chuẩn (`#`, `##`, danh sách đánh số, bảng Markdown thật), tuyệt đối không chèn khung Quốc hiệu hay `Nơi nhận:` kiểu cơ quan nhà nước.
+Trình bày trực tiếp bằng đề mục Markdown chuẩn (`#`, `##`, danh sách đánh số, bảng Markdown thật, công thức toán KaTeX `$...$` / `$$...$$`), tuyệt đối không chèn khung Quốc hiệu hay `Nơi nhận:` kiểu cơ quan nhà nước.

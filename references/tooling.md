@@ -1,7 +1,7 @@
 # Công cụ và phạm vi kiểm tra
 
 Python 3.10+; cài `pip install -e .` (hoặc `pip install -r requirements.txt` khi giải nén trực tiếp từ `vietnamese-docx.zip` không có `pyproject.toml`), kiểm thử bằng `pip install -e ".[dev]"` (hoặc `requirements-dev.txt`).
-Sau khi cài đặt editable/package, gọi trực tiếp `vndocs <subcmd>`; khi chạy từ gói ZIP độc lập, thay `vndocs <subcmd>` bằng `python scripts/cli.py <subcmd>` (hỗ trợ đầy đủ: `doctor|generate|inspect|validate|render|fill|edit|demo|templates|map|layout-edit|diff-layout|paginate|package`) hoặc gọi riêng `python scripts/<tool>.py`.
+Sau khi cài đặt editable/package, gọi trực tiếp `vndocs <subcmd>`; khi chạy từ gói ZIP độc lập, thay `vndocs <subcmd>` bằng `python scripts/cli.py <subcmd>` (hỗ trợ đầy đủ: `doctor|generate|inspect|validate|render|fill|edit|demo|templates|map|math|layout-edit|diff-layout|paginate|normalize-ooxml|package`) hoặc gọi riêng `python scripts/<tool>.py`.
 Kiểm tra nhanh môi trường và LibreOffice renderer: `python scripts/cli.py doctor` (hoặc `vndocs doctor`).
 LibreOffice là dependency hệ thống riêng để render. Trên Windows có thể chỉ
 định `--renderer` hoặc biến `VNDOCS_RENDERER`; không yêu cầu cài đè phiên bản sẵn.
@@ -36,8 +36,9 @@ python scripts/generate_docx.py --json-string '{"profile":"party","body":[{"type
 python scripts/inspect_docx.py template.docx --normalize-output clean-template.docx
 ```
 
-- `generate_docx.py`: nhận file JSON, `-` (`stdin`) hoặc `--json-string` đúng theo `assets/schemas/document-input.schema.json`, hỗ trợ đa profile (`administrative`, `party`, `academic`, `office`, `proposal`, `minutes-general`, `minutes-administrative`, `custom`), tùy chọn `--config` (ví dụ `assets/rules/legal-normative.json`), `--validate` và `--draft`. Output bắt buộc có đuôi `.docx`.
-- `inspect_docx.py`: báo cáo SHA256, chữ ký số, kích thước/lề từng section, style đã dùng, font/màu kế thừa, các loại placeholder (`{{...}}`, `[CẦN BỔ SUNG: ...]`, `???`, `<...>`, chuỗi dấu chấm dài) và phát hiện ký tự `Ð` (`U+00D0`), `ð` (`U+00F0`) hoặc lỗi `kính giửi`. Tùy chọn `--normalize-output` vá trực tiếp `<w:t>` theo kiểu giữ nguyên byte các ZIP member khác qua `docx_package` (từ chối file đã ký số).
+- `generate_docx.py`: nhận file JSON, `-` (`stdin`) hoặc `--json-string` đúng theo `assets/schemas/document-input.schema.json`, hỗ trợ đa profile (`administrative`, `party`, `academic`, `office`, `proposal`, `minutes-general`, `minutes-administrative`, `custom`), tùy chọn `--config` (ví dụ `assets/rules/legal-normative.json`), `--validate` và `--draft`. Mặc định tự chuyển công thức KaTeX/LaTeX (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`) và khối `type: "math"` thành Word OMML (tắt bằng `"parse_math": false`). Output bắt buộc có đuôi `.docx`.
+- `math_omml.py` (`vndocs math "<latex>" [--display] [--align ...] [--number "(1)"] [--check] [--docx out.docx]`): chuyển đổi hoặc kiểm tra cú pháp KaTeX/LaTeX sang Word OMML (`<m:oMath>` / `<m:oMathPara>`), xem chi tiết ở [references/math-formulas.md](math-formulas.md).
+- `inspect_docx.py`: báo cáo SHA256, chữ ký số, kích thước/lề từng section, style đã dùng, font/màu kế thừa, các loại placeholder (`{{...}}`, `[CẦN BỔ SUNG: ...]`, `???`, `<...>`, chuỗi dấu chấm dài), thống kê công thức `math_equations` (`inline`, `display`, `total`) và phát hiện ký tự `Ð` (`U+00D0`), `ð` (`U+00F0`) hoặc lỗi `kính giửi`. Tùy chọn `--normalize-output` vá trực tiếp `<w:t>` theo kiểu giữ nguyên byte các ZIP member khác qua `docx_package` (từ chối file đã ký số).
 
 Điền token `{{name}}`:
 

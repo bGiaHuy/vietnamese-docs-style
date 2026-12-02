@@ -19,6 +19,7 @@ try:
         inspect_docx,
         layout_edit,
         map_docx,
+        math_omml,
         ooxml_order,
         package_skill,
         render_docx,
@@ -36,6 +37,7 @@ except ImportError:
     import inspect_docx
     import layout_edit
     import map_docx
+    import math_omml
     import ooxml_order
     import package_skill
     import render_docx
@@ -49,6 +51,7 @@ COMMANDS = {
     'fill': fill_template.main,
     'edit': edit_docx.main,
     'map': map_docx.main,
+    'math': math_omml.main,
     'layout-edit': layout_edit.main,
     'diff-layout': diff_layout.main,
     'paginate': auto_paginate.main,
@@ -71,6 +74,7 @@ commands:
   fill             Fill {{token}} placeholders in a DOCX template
   edit             Patch verified plain-text slots in a retained DOCX
   map              Build a compact structural + spatial anchor map for DOCX editing
+  math             Convert or check KaTeX/LaTeX math formulas as native Word OMML
   layout-edit      Apply table-scoped OOXML layout operations with XML preservation checks
   diff-layout      Compare rendered PDF geometry and pagination ripple before/after
   paginate         Fit page targets or absorb orphan signature blocks cleanly

@@ -15,6 +15,7 @@ except ImportError:
     import render_docx
 
 W = docx_package.W
+M = 'http://schemas.openxmlformats.org/officeDocument/2006/math'
 WP = 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing'
 A = 'http://schemas.openxmlformats.org/drawingml/2006/main'
 R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
@@ -132,8 +133,37 @@ def _resolve_sections(body):
     return sections, block_to_section
 
 
+def _paragraph_text_with_math(p):
+    if p.find(f'{{{M}}}oMath') is None and p.find(f'{{{M}}}oMathPara') is None:
+        return docx_package.text_of(p)
+    parts = []
+    for child in p:
+        if child.tag == f'{{{W}}}r':
+            for node in child:
+                if node.tag == f'{{{W}}}t':
+                    parts.append(node.text or '')
+                elif node.tag == f'{{{W}}}tab':
+                    parts.append('\t')
+                elif node.tag in (f'{{{W}}}br', f'{{{W}}}cr'):
+                    parts.append('\n')
+        elif child.tag in (f'{{{M}}}oMath', f'{{{M}}}oMathPara'):
+            m_parts = []
+            for m_node in child.iter():
+                if m_node.tag == f'{{{M}}}t':
+                    if m_node.text:
+                        m_parts.append(m_node.text)
+                elif m_node.tag == f'{{{M}}}chr' and m_node.getparent() is not None and m_node.getparent().tag == f'{{{M}}}naryPr':
+                    chr_val = m_node.get(f'{{{M}}}val')
+                    if chr_val:
+                        m_parts.append(chr_val)
+            m_txt = ''.join(m_parts)
+            if m_txt:
+                parts.append(m_txt)
+    return ''.join(parts)
+
+
 def _cell_text(tc):
-    parts = [re.sub(r'\s+', ' ', docx_package.text_of(p)).strip() for p in tc.findall(f'{{{W}}}p')]
+    parts = [re.sub(r'\s+', ' ', _paragraph_text_with_math(p)).strip() for p in tc.findall(f'{{{W}}}p')]
     return normalize_nfc(' '.join(part for part in parts if part))
 
 
@@ -611,7 +641,7 @@ def map_document(filepath, *, with_pdf=False, renderer=None, pdf_path=None, incl
 
         if qname == 'p':
             p_ordinal += 1
-            raw_text = docx_package.text_of(child)
+            raw_text = _paragraph_text_with_math(child)
             norm = normalize_nfc(raw_text)
             anchor = f'P{p_ordinal}#{hash4(norm)}'
             p_pr = child.find(f'{{{W}}}pPr')
